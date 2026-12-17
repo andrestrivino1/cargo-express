@@ -139,7 +139,8 @@ class SalidaMercanciaController extends Controller
 
         $detalles = $tarja->detalles->map(fn ($detalle) => [
             'contenedor' => $detalle->referencia?->contenedor?->numero,
-            'descripcion' => $detalle->referencia?->descripcion ?? $detalle->referencia?->codigo,
+            'referencia' => $detalle->referencia?->codigo,
+            'descripcion' => $detalle->referencia?->descripcion,
             'observaciones' => null,
             'cantidad' => $detalle->cantidad_entregada,
         ]);

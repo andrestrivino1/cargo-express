@@ -26,7 +26,7 @@ class OrdenSalidaPdfTest extends TestCase
         $cliente = User::factory()->create(['name' => 'CRISTALES DE COLOMBIA', 'nit' => '9017949782']);
         $contenedor = Contenedor::create(['numero' => 'MEDU5858891', 'estado' => ContenedorEstado::EnPatio, 'fecha_ingreso' => now()]);
         $ref = Referencia::create([
-            'contenedor_id' => $contenedor->id, 'cliente_id' => $cliente->id, 'codigo' => 'bronce 4mm',
+            'contenedor_id' => $contenedor->id, 'cliente_id' => $cliente->id, 'codigo' => 'JR6022',
             'descripcion' => 'bronce 4mm', 'cantidad_inicial' => 1, 'cantidad_actual' => 1,
             'unidad_medida' => 'unidades', 'fecha_ingreso' => now(),
         ]);
@@ -42,6 +42,10 @@ class OrdenSalidaPdfTest extends TestCase
 
         $response->assertOk();
         $this->assertSame('application/pdf', $response->headers->get('content-type'));
+
+        $this->actingAs($despachador)->get(route('salida.show', $tarja))
+            ->assertOk()
+            ->assertSeeInOrder(['MEDU5858891', 'JR6022', 'bronce 4mm']);
     }
 
     public function test_vista_odc_contiene_los_datos_clave(): void
@@ -56,7 +60,7 @@ class OrdenSalidaPdfTest extends TestCase
         $html = view('pdf.orden-salida', [
             'tarja' => $tarja,
             'cliente' => $cliente,
-            'detalles' => collect([['contenedor' => 'MEDU5858891', 'descripcion' => 'bronce 4mm', 'observaciones' => null, 'cantidad' => 4]]),
+            'detalles' => collect([['contenedor' => 'MEDU5858891', 'referencia' => 'JR6022', 'descripcion' => 'bronce 4mm', 'observaciones' => null, 'cantidad' => 4]]),
             'total' => 4,
             'empresa' => config('empresa'),
             'fotoMercancia' => null,
@@ -70,6 +74,7 @@ class OrdenSalidaPdfTest extends TestCase
         $this->assertStringContainsString('WILMER ARANGO', $html);
         $this->assertStringContainsString('NQL-738', $html);
         $this->assertStringContainsString('EL TRIUNFO', $html);
+        $this->assertStringContainsString('<td>JR6022</td>', $html);
         $this->assertStringContainsString('Firma conductor', $html);
         $this->assertStringContainsString('Firma empresa', $html);
     }

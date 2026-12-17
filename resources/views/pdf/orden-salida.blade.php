@@ -62,16 +62,18 @@
     <table class="detalle">
         <thead>
             <tr>
-                <th style="width: 22%;">Contenedor</th>
-                <th style="width: 38%;">Descripci&oacute;n</th>
-                <th style="width: 25%;">Observaciones</th>
-                <th style="width: 15%;">Cantidad</th>
+                <th style="width: 18%;">Contenedor</th>
+                <th style="width: 18%;">Referencia</th>
+                <th style="width: 29%;">Descripci&oacute;n</th>
+                <th style="width: 22%;">Observaciones</th>
+                <th style="width: 13%;">Cantidad</th>
             </tr>
         </thead>
         <tbody>
             @foreach ($detalles as $fila)
             <tr>
                 <td>{{ $fila['contenedor'] }}</td>
+                <td>{{ $fila['referencia'] }}</td>
                 <td>{{ $fila['descripcion'] }}</td>
                 <td>{{ $fila['observaciones'] }}</td>
                 <td class="num">{{ $fila['cantidad'] }}</td>
@@ -79,10 +81,10 @@
             @endforeach
             {{-- filas vacías para conservar el formato --}}
             @for ($i = $detalles->count(); $i < 8; $i++)
-            <tr><td>&nbsp;</td><td></td><td></td><td></td></tr>
+            <tr><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>
             @endfor
             <tr>
-                <td colspan="3" class="total-cell">Total</td>
+                <td colspan="4" class="total-cell">Total</td>
                 <td class="num"><strong>{{ $total }}</strong></td>
             </tr>
         </tbody>
