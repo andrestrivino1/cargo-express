@@ -13,6 +13,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
@@ -93,7 +94,7 @@ class SalidaMercanciaController extends Controller
 
     public function edit(Tarja $tarja): View
     {
-        $tarja->load('ordenCargue.cliente', 'photos');
+        $tarja->load('ordenCargue.cliente', 'photos', 'detalles.referencia.contenedor');
 
         return view('salida.editar', compact('tarja'));
     }
@@ -102,21 +103,31 @@ class SalidaMercanciaController extends Controller
     {
         $data = $request->validated();
 
-        $tarja->update([
-            'fecha_entrega' => $data['fecha_salida'],
-            'conductor' => $data['conductor'],
-            'conductor_cedula' => $data['conductor_cedula'] ?? null,
-            'vehiculo' => $data['placa_vehiculo'],
-            'transportador' => $data['transportador'],
-            'destino' => $data['destino'],
-            'observaciones' => $data['observaciones'] ?? null,
-        ]);
+        // Todo o nada: si una cantidad no se puede aplicar, tampoco cambia la cabecera.
+        DB::transaction(function () use ($data, $tarja, $request) {
+            $this->salidas->corregirCantidades(
+                $tarja,
+                $data['cantidades'] ?? [],
+                $request->user(),
+                $data['cantidades_vistas'] ?? [],
+            );
 
-        $tarja->ordenCargue?->update(['fecha_despacho' => $data['fecha_salida']]);
+            $tarja->update([
+                'fecha_entrega' => $data['fecha_salida'],
+                'conductor' => $data['conductor'],
+                'conductor_cedula' => $data['conductor_cedula'] ?? null,
+                'vehiculo' => $data['placa_vehiculo'],
+                'transportador' => $data['transportador'],
+                'destino' => $data['destino'],
+                'observaciones' => $data['observaciones'] ?? null,
+            ]);
 
-        if (! empty($data['nit']) && $tarja->ordenCargue) {
-            User::whereKey($tarja->ordenCargue->cliente_id)->update(['nit' => $data['nit']]);
-        }
+            $tarja->ordenCargue?->update(['fecha_despacho' => $data['fecha_salida']]);
+
+            if (! empty($data['nit']) && $tarja->ordenCargue) {
+                User::whereKey($tarja->ordenCargue->cliente_id)->update(['nit' => $data['nit']]);
+            }
+        });
 
         if ($request->hasFile('foto_mercancia')) {
             $this->salidas->reemplazarFoto($tarja, 'foto_mercancia', $request->file('foto_mercancia'));

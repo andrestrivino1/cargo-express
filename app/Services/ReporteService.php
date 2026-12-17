@@ -9,6 +9,7 @@ use App\Models\MovimientoInventario;
 use App\Models\Novedad;
 use App\Models\Photo;
 use App\Models\Referencia;
+use App\Models\Tarja;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -54,7 +55,17 @@ class ReporteService
             ->with(['referencia.cliente', 'referencia.contenedor', 'usuario']);
 
         if ($tipo) {
-            $query->where('tipo', $tipo);
+            $query->where(function ($q) use ($tipo) {
+                $q->where('tipo', $tipo);
+
+                // Corregir una salida deja un ajuste colgado de su tarja; sin él, el
+                // reporte de Salidas mostraría la cantidad original y no la despachada.
+                if ($tipo === MovimientoTipo::Salida) {
+                    $q->orWhere(fn ($ajuste) => $ajuste
+                        ->whereIn('tipo', [MovimientoTipo::AjustePositivo, MovimientoTipo::AjusteNegativo])
+                        ->where('documentable_type', (new Tarja)->getMorphClass()));
+                }
+            });
         }
 
         if (! empty($filtros['cliente_id'])) {

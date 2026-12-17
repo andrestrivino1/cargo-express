@@ -8,6 +8,7 @@ use App\Exceptions\SalidaDuplicadaException;
 use App\Models\OrdenCargue;
 use App\Models\Referencia;
 use App\Models\Tarja;
+use App\Models\TarjaDetalle;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,7 @@ class SalidaMercanciaService
         private readonly MovimientoInventarioService $movimientos,
         private readonly ConsecutivoService $consecutivos,
         private readonly IdempotencyService $idempotencia,
+        private readonly AuditoriaService $auditoria,
     ) {}
 
     /**
@@ -133,6 +135,104 @@ class SalidaMercanciaService
             $this->idempotencia->asociarRecurso($token, $tarja->id);
 
             return $tarja;
+        });
+    }
+
+    /**
+     * Corrige las cantidades despachadas de una salida ya registrada. Solo la
+     * diferencia afecta el inventario: despachar menos devuelve saldo y despachar
+     * más lo descuenta. Cada corrección deja un movimiento de ajuste y auditoría.
+     *
+     * Es atómico: si una cantidad falla, no se aplica ninguna.
+     *
+     * @param  array<int|string, int|string>  $cantidades  [tarja_detalle_id => nueva cantidad]
+     * @param  array<int|string, int|string>  $vistas  [tarja_detalle_id => cantidad que mostraba el formulario]
+     *
+     * @throws ValidationException si un renglón es ajeno, su referencia fue retirada, no hay saldo
+     *                             u otra persona lo cambió mientras el formulario estaba abierto.
+     */
+    public function corregirCantidades(Tarja $tarja, array $cantidades, User $usuario, array $vistas = []): void
+    {
+        if ($cantidades === []) {
+            return;
+        }
+
+        DB::transaction(function () use ($tarja, $cantidades, $usuario, $vistas) {
+            $detalles = $tarja->detalles()
+                ->whereIn('id', array_keys($cantidades))
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            foreach (array_keys($cantidades) as $detalleId) {
+                if (! $detalles->has($detalleId)) {
+                    throw ValidationException::withMessages([
+                        "cantidades.{$detalleId}" => 'El renglón no pertenece a esta salida.',
+                    ]);
+                }
+            }
+
+            // Primero las reducciones: si la misma referencia está en dos renglones,
+            // el saldo que libera uno queda disponible para el otro.
+            $ordenados = $detalles->sortBy(
+                fn (TarjaDetalle $d) => (int) $cantidades[$d->id] - $d->cantidad_entregada
+            );
+
+            foreach ($ordenados as $detalle) {
+                $anterior = (int) $detalle->cantidad_entregada;
+                $nueva = (int) $cantidades[$detalle->id];
+                $adicional = $nueva - $anterior;
+
+                // El formulario envía todos los renglones: uno que el usuario no tocó
+                // no debe deshacer la corrección que otra persona hizo entretanto.
+                $vista = isset($vistas[$detalle->id]) ? (int) $vistas[$detalle->id] : $anterior;
+
+                if ($adicional === 0 || $nueva === $vista) {
+                    continue;
+                }
+
+                if ($vista !== $anterior) {
+                    throw ValidationException::withMessages([
+                        "cantidades.{$detalle->id}" => "Otra persona cambió esta cantidad de {$vista} a {$anterior} mientras usted editaba. Abra de nuevo la salida y revise antes de corregir.",
+                    ]);
+                }
+
+                $referencia = Referencia::withTrashed()
+                    ->whereKey($detalle->referencia_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ($referencia->trashed()) {
+                    throw ValidationException::withMessages([
+                        "cantidades.{$detalle->id}" => "La referencia {$referencia->codigo} fue retirada del inventario; su cantidad no se puede corregir.",
+                    ]);
+                }
+
+                if ($adicional > $referencia->cantidad_actual) {
+                    throw ValidationException::withMessages([
+                        "cantidades.{$detalle->id}" => "Saldo insuficiente para la referencia {$referencia->codigo}. ".
+                            'Máximo que puede despachar en este renglón: '.($anterior + $referencia->cantidad_actual).'.',
+                    ]);
+                }
+
+                $saldo = $referencia->cantidad_actual - $adicional;
+                $referencia->update([
+                    'cantidad_actual' => $saldo,
+                    'fecha_salida' => $saldo === 0 ? ($referencia->fecha_salida ?? now()) : null,
+                ]);
+
+                $detalle->cantidad_entregada = $nueva;
+                $this->auditoria->registrarCambios($detalle, $usuario); // antes de guardar: compara con el original
+                $detalle->save();
+
+                $this->movimientos->registrarAjuste(
+                    $referencia,
+                    -$adicional,
+                    $usuario,
+                    $tarja,
+                    "Corrección de cantidad en salida ODC-{$tarja->consecutivo_odc}: {$anterior} → {$nueva}",
+                );
+            }
         });
     }
 

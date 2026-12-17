@@ -17,8 +17,8 @@
 @endif
 
 <div class="alert alert-info">
-    <i class="bi bi-info-circle me-1"></i> Aquí editas los datos de la salida (cliente/NIT, conductor, vehículo, transporte, fecha y observaciones).
-    La <strong>mercancía despachada no se modifica</strong> para no alterar el inventario ya descontado.
+    <i class="bi bi-info-circle me-1"></i> Aquí editas los datos de la salida y las cantidades despachadas.
+    Al cambiar una cantidad, <strong>el inventario se ajusta solo</strong> por la diferencia.
 </div>
 
 <form action="{{ route('salida.update', $tarja) }}" method="POST" enctype="multipart/form-data">
@@ -70,6 +70,41 @@
                 <label class="form-label">Observaciones / novedades</label>
                 <textarea name="observaciones" class="form-control" rows="2">{{ old('observaciones', $tarja->observaciones) }}</textarea>
             </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">Mercancía despachada</div>
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Contenedor</th><th>Referencia</th><th>Descripción</th>
+                        <th class="text-end">Saldo en inventario</th><th style="width: 180px;">Cantidad despachada</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($tarja->detalles as $detalle)
+                    <tr>
+                        <td>{{ $detalle->referencia?->contenedor?->numero }}</td>
+                        <td>{{ $detalle->referencia?->codigo }}</td>
+                        <td>{{ $detalle->referencia?->descripcion }}</td>
+                        <td class="text-end">{{ $detalle->referencia?->cantidad_actual }}</td>
+                        <td>
+                            <input type="hidden" name="cantidades_vistas[{{ $detalle->id }}]" value="{{ old('cantidades_vistas.'.$detalle->id, $detalle->cantidad_entregada) }}">
+                            <input type="number" name="cantidades[{{ $detalle->id }}]" min="1" step="1" required
+                                   value="{{ old('cantidades.'.$detalle->id, $detalle->cantidad_entregada) }}"
+                                   class="form-control @error('cantidades.'.$detalle->id) is-invalid @enderror"
+                                   @readonly($detalle->referencia?->trashed())>
+                            @if ($detalle->referencia?->trashed())
+                            <div class="form-text">Referencia retirada: no se puede corregir.</div>
+                            @endif
+                            @error('cantidades.'.$detalle->id)<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        </td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
         </div>
     </div>
 

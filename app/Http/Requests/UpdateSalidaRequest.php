@@ -13,8 +13,8 @@ class UpdateSalidaRequest extends FormRequest
     }
 
     /**
-     * Solo datos de cabecera/transporte de la salida. No se editan los renglones
-     * de mercancía para no alterar el inventario ya descontado.
+     * Datos de cabecera/transporte y cantidades despachadas. La pertenencia de cada
+     * renglón y el saldo se validan en SalidaMercanciaService, con las filas bloqueadas.
      *
      * @return array<string, mixed>
      */
@@ -30,6 +30,13 @@ class UpdateSalidaRequest extends FormRequest
             'destino' => ['required', 'string', 'max:150'],
             'observaciones' => ['nullable', 'string'],
 
+            // [tarja_detalle_id => nueva cantidad]. Lo que no se envía, no se toca.
+            'cantidades' => ['nullable', 'array'],
+            'cantidades.*' => ['required', 'integer', 'min:1'],
+            // Lo que mostraba el formulario al abrirse, para detectar ediciones simultáneas.
+            'cantidades_vistas' => ['nullable', 'array'],
+            'cantidades_vistas.*' => ['required', 'integer'],
+
             // Reemplazo opcional de evidencias.
             'foto_mercancia' => ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:10240'],
             'foto_conductor' => ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:10240'],
@@ -43,6 +50,7 @@ class UpdateSalidaRequest extends FormRequest
     {
         return [
             'placa_vehiculo' => 'placa del vehículo',
+            'cantidades.*' => 'cantidad',
         ];
     }
 }
